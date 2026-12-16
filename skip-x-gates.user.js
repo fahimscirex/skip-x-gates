@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Skip X Gates
 // @namespace    local.skip-x-gates
-// @version      2.5.0
+// @version      2.6.0
 // @description  On a "paste the X post link to continue" gate, jump straight to the content it's hiding. Known gate sites unlock automatically; run it from the menu on any other.
 // @author       fahimscirex
 // @homepageURL  https://scirex.me
@@ -73,7 +73,7 @@
     return null;
   }
 
-  const GATE_TEXT = /paste the link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
+  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
 
   // Is this URL actually the hidden content (not a gate page, API stub, or 404)?
   // Cross-origin can't be CORS-checked, so an external redirect is taken at face value
@@ -152,7 +152,8 @@
   // unverified client flags. Returns true if it acted.
   async function satisfyGate() {
     let acted = false;
-    const input = document.querySelector('input[type="url"]') || document.querySelector('form input');
+    const input = document.querySelector('input[type="url"]') || document.querySelector('form input') ||
+      [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
     if (input) {
       const a = document.querySelector('a[href*="x.com/"], a[href*="twitter.com/"]');
       const handle = (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
@@ -163,6 +164,11 @@
       input.dispatchEvent(new Event('change', { bubbles: true }));
       const form = input.closest('form');
       if (form) (form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+      else {
+        const btn = (input.parentElement && input.parentElement.querySelector('button')) ||
+          [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(get|unlock|continue|submit|open|go)\b/i.test((b.textContent || '').trim()));
+        if (btn) btn.click();
+      }
       acted = true;
       await sleep(400);
     }
@@ -233,7 +239,7 @@
   }
 
   // Known gate sites that should unlock without a click.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname === 'www.' + h);
   // Does this page actually show the gate (so we don't auto-fire on the content page afterwards)?
   function gateInput() {

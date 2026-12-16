@@ -35,6 +35,7 @@ Firefox extension: `about:debugging` → **Load Temporary Add-on** → pick `ext
 - damkit.pages.dev
 - linkedin-outbound-playbook.lovable.app
 - lp.localrank.so
+- cratox-workkit.pages.dev
 - …plus any page using the "colle" overlay engine.
 
 Everywhere else it waits for your click.
@@ -71,6 +72,7 @@ guards nothing. It's a growth trick, not a lock.
 | File catalog | A client-side list of open files | damkit.pages.dev |
 | localStorage flags | React state behind two unverified flags | the Lovable playbook |
 | Server check, open files | Real post check, but files still served openly | lp.localrank.so |
+| Client-side regex check | Any post link from the creator's handle passes | cratox-workkit.pages.dev |
 
 ---
 

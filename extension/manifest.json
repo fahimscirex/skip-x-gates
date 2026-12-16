@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Skip X Gates",
-  "version": "2.5.0",
+  "version": "2.6.0",
   "description": "Known 'paste your X post link' gate sites unlock automatically; click the toolbar button to unlock any other gate.",
   "author": "fahimscirex",
   "homepage_url": "https://scirex.me",
@@ -18,7 +18,8 @@
         "*://itsmarinasid.pages.dev/*",
         "*://damkit.pages.dev/*",
         "*://linkedin-outbound-playbook.lovable.app/*",
-        "*://lp.localrank.so/*"
+        "*://lp.localrank.so/*",
+        "*://cratox-workkit.pages.dev/*"
       ],
       "js": ["unlock.js"],
       "run_at": "document_idle"

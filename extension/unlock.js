@@ -42,7 +42,7 @@
     return null;
   }
 
-  const GATE_TEXT = /paste the link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
+  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
 
   async function isContent(url) {
     let o; try { o = new URL(url); } catch { return false; }
@@ -115,7 +115,8 @@
   // Nothing is actually followed - these are unverified client flags.
   async function satisfyGate() {
     let acted = false;
-    const input = document.querySelector('input[type="url"]') || document.querySelector('form input');
+    const input = document.querySelector('input[type="url"]') || document.querySelector('form input') ||
+      [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
     if (input) {
       const a = document.querySelector('a[href*="x.com/"], a[href*="twitter.com/"]');
       const handle = (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
@@ -126,6 +127,11 @@
       input.dispatchEvent(new Event('change', { bubbles: true }));
       const form = input.closest('form');
       if (form) (form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+      else {
+        const btn = (input.parentElement && input.parentElement.querySelector('button')) ||
+          [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(get|unlock|continue|submit|open|go)\b/i.test((b.textContent || '').trim()));
+        if (btn) btn.click();
+      }
       acted = true;
       await sleep(400);
     }
@@ -171,7 +177,7 @@
   }
 
   // Auto mode only proceeds on a known gate host (or a "colle" page) that is actually showing a gate.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname === 'www.' + h);
   const gateInput = () => document.querySelector('#colle[data-fid]') || document.querySelector('input[type="url"]') ||
     [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
