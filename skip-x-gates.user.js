@@ -1,0 +1,254 @@
+// ==UserScript==
+// @name         Skip X Gates
+// @namespace    local.skip-x-gates
+// @version      2.5.0
+// @description  On a "paste the X post link to continue" gate, jump straight to the content it's hiding. Known gate sites unlock automatically; run it from the menu on any other.
+// @author       fahimscirex
+// @homepageURL  https://scirex.me
+// @match        *://*/*
+// @run-at       document-idle
+// @grant        GM_registerMenuCommand
+// @noframes
+// ==/UserScript==
+
+/*
+ * Why this is on-demand (a menu command), not automatic
+ * -----------------------------------------------------
+ * These gates live on many domains and look different, so auto-running on every
+ * page would mean parsing all JS everywhere and risking a wrong redirect on a
+ * real site. Instead you click "Unlock this gate" from your userscript manager's
+ * menu ONLY when you're looking at a gate. It then tries, in order, the three
+ * things these gates actually do with the content they pretend to protect.
+ *
+ * Observed patterns (all are client-side theater - the content is already
+ * reachable; the "paste your post / follow me" step guards nothing real):
+ *   1. Fixed redirect baked in the JS        -> location.assign("https://…")  or  var u="…";location.replace(u)
+ *   2. Files served openly at a listed path  -> /resources/<slug>/ , /res/<id>/guide , download links
+ *   3. Gate unlocks in-page after any valid   -> submit a synthetic post link using the creator handle
+ *      post link from the creator's handle       shown on the page, let the site reveal it itself
+ *
+ * If none works (e.g. a backend that checks a specific real post id and hides
+ * its file path), it prints what it found to the console so you can finish by hand.
+ */
+
+(function () {
+  'use strict';
+
+  const abs = (u) => { try { return new URL(u, location.href).href; } catch { return null; } };
+
+  // Collect same-origin script text, following relative ES-module imports (so data modules
+  // like drops.js, which hold the content paths, are included).
+  async function gatherScripts() {
+    const seen = new Set();
+    const parts = [];
+    async function pull(url) {
+      if (seen.has(url) || seen.size > 40) return;
+      seen.add(url);
+      let text;
+      try { if (new URL(url).origin !== location.origin) return; text = await fetch(url).then((r) => r.text()); } catch { return; }
+      parts.push(text);
+      for (const m of [...text.matchAll(/(?:from|import)\s*["'`](\.[^"'`]+)["'`]|import\(\s*["'`](\.[^"'`]+)["'`]\s*\)/g)].slice(0, 20)) {
+        try { await pull(new URL(m[1] || m[2], url).href); } catch {}
+      }
+    }
+    for (const s of document.querySelectorAll('script:not([src])')) parts.push(s.textContent || '');
+    for (const s of document.querySelectorAll('script[src]')) { try { if (new URL(s.src).origin === location.origin) await pull(s.src); } catch {} }
+    return parts.join('\n');
+  }
+
+  // Pattern 1: find where the gate redirects you - literal or via a string variable.
+  function findRedirect(text) {
+    let m =
+      text.match(/location\s*\.\s*(?:assign|replace)\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/) ||
+      text.match(/location\s*\.\s*href\s*=\s*["'`]([^"'`]+)["'`]/);
+    if (m) return abs(m[1]);
+
+    const vm =
+      text.match(/location\s*\.\s*(?:assign|replace)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/) ||
+      text.match(/location\s*\.\s*href\s*=\s*([A-Za-z_$][\w$]*)\b/);
+    if (vm) {
+      const def = text.match(new RegExp('\\b' + vm[1] + '\\s*=\\s*["\'`]([^"\'`]+)["\'`]'));
+      if (def) return abs(def[1]);
+    }
+    return null;
+  }
+
+  const GATE_TEXT = /paste the link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
+
+  // Is this URL actually the hidden content (not a gate page, API stub, or 404)?
+  // Cross-origin can't be CORS-checked, so an external redirect is taken at face value
+  // (that's the genuine destination for fixed-redirect gates like endless.app/radar).
+  async function isContent(url) {
+    let o; try { o = new URL(url); } catch { return false; }
+    if (o.origin !== location.origin) return true;
+    try {
+      const r = await fetch(url);
+      if (r.status !== 200) return false;
+      if ((r.headers.get('content-type') || '').includes('text/html')) return !GATE_TEXT.test(await r.text());
+      return true;
+    } catch { return false; }
+  }
+
+  // A real download file: served 200 and NOT html (an SPA catch-all returns its page as html for any path).
+  async function isFile(url) {
+    try { const r = await fetch(url); return r.status === 200 && !(r.headers.get('content-type') || '').includes('text/html'); } catch { return false; }
+  }
+
+  // Pattern 2: candidate openly-served content paths, from the JS and the DOM.
+  function candidatePaths(text) {
+    const c = new Set();
+    for (const m of text.matchAll(/slug\s*[:=]\s*["'`]([a-z0-9][a-z0-9-]+)["'`]/gi)) c.add('/resources/' + m[1] + '/');
+    for (const m of text.matchAll(/["'`](\/(?:resources?|files?|downloads?|guide|dl|material)\/[^"'`\s)<>]+)["'`]/gi)) c.add(m[1]);
+    for (const a of document.querySelectorAll('a[href]')) {
+      const h = a.getAttribute('href') || '';
+      if (/\.(pdf|zip|mp4|mov|epub|csv|glb|png|jpe?g)(\?|#|$)/i.test(h) || /\/(resources?|files?|downloads?|guide)\//i.test(h)) c.add(h);
+    }
+    return [...c].map(abs).filter((u) => u && new URL(u).origin === location.origin && u !== location.href).slice(0, 20);
+  }
+
+  async function firstOpenPath(text) {
+    for (const u of candidatePaths(text)) if (await isContent(u)) return u;
+    return null;
+  }
+
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  // Pattern 2b: a client-side catalog of openly-served download files (e.g. damkit's DROPS map):
+  // file:"name.ext" values served at the site root. We can't tell which post you came from, so list them all.
+  async function catalogFiles(text) {
+    const set = new Set();
+    for (const m of text.matchAll(/["'`]([^"'`]+?\.(?:pdf|zip|md|mp4|mov|epub|glb|docx|pptx|xlsx|key))["'`]/gi)) {
+      const u = abs(m[1]);
+      try { if (u && new URL(u).origin === location.origin) set.add(u); } catch {}
+    }
+    const out = [];
+    for (const u of [...set].slice(0, 30)) if (await isFile(u)) out.push(u);
+    return out;
+  }
+
+  function showFileList(files) {
+    const name = (u) => { try { return decodeURIComponent(u.split('/').pop().split('?')[0]); } catch { return u; } };
+    const box = document.createElement('div');
+    box.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#111;color:#eee;font:16px/1.6 system-ui,sans-serif;padding:28px;overflow:auto';
+    box.innerHTML = '<h2 style="margin:0 0 6px">Unlocked files (' + files.length + ')</h2>' +
+      '<p style="opacity:.65;margin:0 0 18px">The content was not tied to one post, so here is everything.</p>';
+    for (const u of files) {
+      const a = document.createElement('a');
+      a.href = u; a.setAttribute('download', name(u)); a.textContent = '⬇  ' + name(u);
+      a.style.cssText = 'display:block;color:#7cc4ff;margin:8px 0;text-decoration:none';
+      box.append(a);
+    }
+    const close = document.createElement('button');
+    close.textContent = 'Close';
+    close.style.cssText = 'position:fixed;top:18px;right:18px;padding:6px 14px;cursor:pointer';
+    close.onclick = () => box.remove();
+    box.append(close);
+    document.documentElement.append(box);
+  }
+
+  // Pattern 3 + 5: satisfy the gate's own steps. Submit a synthetic valid post link for the
+  // creator handle shown on the page, and flip a "Follow me" step by clicking it with the X tab
+  // suppressed and simulating the return visit. Nothing is actually followed - these are
+  // unverified client flags. Returns true if it acted.
+  async function satisfyGate() {
+    let acted = false;
+    const input = document.querySelector('input[type="url"]') || document.querySelector('form input');
+    if (input) {
+      const a = document.querySelector('a[href*="x.com/"], a[href*="twitter.com/"]');
+      const handle = (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
+                     (document.body.innerText.match(/@([A-Za-z0-9_]{1,15})/) || [])[1] || 'i';
+      const link = 'https://x.com/' + handle + '/status/1950000000000000000';
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, link);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+      const form = input.closest('form');
+      if (form) (form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+      acted = true;
+      await sleep(400);
+    }
+    const followBtn = [...document.querySelectorAll('button, a')].find((b) => /^follow\b/i.test((b.textContent || '').trim()));
+    if (followBtn) {
+      const orig = window.open;
+      window.open = () => ({ closed: false, focus() {}, close() {}, blur() {} }); // don't actually open X
+      try { followBtn.click(); } finally { window.open = orig; }
+      for (const vis of ['hidden', 'visible']) { // simulate leaving to X and returning
+        try { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis }); } catch {}
+        document.dispatchEvent(new Event('visibilitychange'));
+        window.dispatchEvent(new Event(vis === 'hidden' ? 'blur' : 'focus'));
+      }
+      acted = true;
+      await sleep(600);
+    }
+    return acted;
+  }
+
+  // Pattern 4: the "colle" overlay engine (powers tivollem.com, pamelys.com and siblings):
+  // a #colle overlay with data-fid, validated by POST /api/r/<fid>/colle. Any well-formed
+  // post link returns {ok:true}; "open" just removes the overlay (revealing/redirecting to the
+  // content), and the "follow me" step is honor-system telemetry. So: clear step 1, drop overlay.
+  async function colleEngineUnlock(scriptText) {
+    const P = document.getElementById('colle');
+    const fid = P && P.getAttribute('data-fid');
+    if (!P || !fid) return false;
+    // The API base differs per deployment (/api/r/ vs /espace/api/r/) - read it from the page's own fetch call.
+    const m = scriptText.match(/fetch\(\s*["'`](\/[^"'`]*?\/)["'`]\s*\+\s*encodeURIComponent\(\s*fid/);
+    const base = m ? m[1] : '/api/r/';
+    const body = JSON.stringify({ lien: 'https://x.com/i/status/1950000000000000000', src: P.getAttribute('data-src') || '', apercu: false });
+    try {
+      const r = await fetch(base + encodeURIComponent(fid) + '/colle', { method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin', body });
+      const j = await r.json().catch(() => ({}));
+      if (!j.ok && r.status < 500) return false; // server rejected the link
+    } catch {}
+    P.remove();
+    document.documentElement.classList.remove('colle-on');
+    return true;
+  }
+
+  function report(text, auto) {
+    const urls = [...new Set((text.match(/https?:\/\/[^"'`\s)<>]+/g) || []).filter((u) => !/w3\.org|schema\.org|react|googleapis|gstatic|fonts\.|_next|\.js(\?|$)|\.css/.test(u)))];
+    console.log('[unlock-gate] no automatic unlock found. Candidates:', { openPaths: candidatePaths(text), externalUrls: urls.slice(0, 30) });
+    if (!auto) alert("Couldn't auto-unlock this one. Candidate links were logged to the console (open DevTools → Console).");
+  }
+
+  async function unlock(auto) {
+    const text = await gatherScripts();
+
+    const redirect = findRedirect(text);
+    if (redirect && redirect !== location.href && await isContent(redirect)) { location.href = redirect; return; }
+
+    const open = await firstOpenPath(text);
+    if (open) { location.href = open; return; }
+
+    if (await colleEngineUnlock(text)) return;
+
+    const files = await catalogFiles(text);
+    if (files.length === 1) { location.href = files[0]; return; }
+    if (files.length > 1) { showFileList(files); return; }
+
+    if (await satisfyGate()) {
+      setTimeout(() => { if (GATE_TEXT.test(document.body.innerText) || /\blocked\b/i.test(document.body.innerText)) report(text, auto); }, 2500);
+      return;
+    }
+    report(text, auto);
+  }
+
+  // Known gate sites that should unlock without a click.
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so'];
+  const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname === 'www.' + h);
+  // Does this page actually show the gate (so we don't auto-fire on the content page afterwards)?
+  function gateInput() {
+    return document.querySelector('#colle[data-fid]') ||
+      document.querySelector('input[type="url"]') ||
+      [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
+  }
+
+  // Manual trigger, available on every page.
+  if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('🔓 Unlock this gate', () => unlock(false));
+  else window.__unlockGate = () => unlock(false); // no menu API: call window.__unlockGate() from the console
+
+  // Automatic: on a known gate host (or any page running the "colle" engine), unlock on load.
+  if (isKnownHost() || document.querySelector('#colle[data-fid]')) {
+    const run = () => { if (gateInput()) { unlock(true); return true; } return false; };
+    if (!run()) setTimeout(run, 1000); // retry once for late-hydrating SPAs
+  }
+})();

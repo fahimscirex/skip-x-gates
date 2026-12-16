@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "Skip X Gates",
+  "version": "2.5.0",
+  "description": "Known 'paste your X post link' gate sites unlock automatically; click the toolbar button to unlock any other gate.",
+  "author": "fahimscirex",
+  "homepage_url": "https://scirex.me",
+  "permissions": ["activeTab", "scripting"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Unlock this gate" },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://whatshouldipost.net/*",
+        "*://www.whatshouldipost.net/*",
+        "*://tivollem.com/*",
+        "*://pamelys.com/*",
+        "*://itsmarinasid.pages.dev/*",
+        "*://damkit.pages.dev/*",
+        "*://linkedin-outbound-playbook.lovable.app/*",
+        "*://lp.localrank.so/*"
+      ],
+      "js": ["unlock.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

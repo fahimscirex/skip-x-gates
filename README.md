@@ -1,0 +1,100 @@
+# Skip X Gates
+
+Skips "paste the X post link to unlock" (and "follow me to unlock") pages and drops
+you straight onto the content they're hiding.
+
+**TL;DR** - Known gate sites unlock on their own. On any other gate, one click.
+Userscript + browser extension. No paywall or login is defeated; these gates are fake.
+
+---
+
+## Install
+
+### Userscript (fastest)
+
+1. Install **Tampermonkey** or **Violentmonkey**.
+2. Open `skip-x-gates.user.js` → click install.
+3. Done. Known sites unlock on load. Elsewhere: userscript menu → **Unlock this gate**.
+
+### Extension
+
+1. `chrome://extensions` → turn on **Developer mode**.
+2. **Load unpacked** → pick the `extension/` folder.
+3. Done. Known sites unlock on load. Elsewhere: click the toolbar button.
+
+Firefox extension: `about:debugging` → **Load Temporary Add-on** → pick `extension/manifest.json`.
+
+---
+
+## Known sites (unlock automatically)
+
+- whatshouldipost.net
+- tivollem.com
+- pamelys.com
+- itsmarinasid.pages.dev
+- damkit.pages.dev
+- linkedin-outbound-playbook.lovable.app
+- lp.localrank.so
+- …plus any page using the "colle" overlay engine.
+
+Everywhere else it waits for your click.
+
+---
+
+## How it skips the gate
+
+It tries these in order and stops at the first that works:
+
+1. **Redirect** - the destination URL is sitting in the page's own JS. Go there.
+2. **Open file/page** - the "locked" file is served at a normal path. Open it.
+3. **Colle overlay** - ping the gate's own API with a dummy link, drop the overlay.
+4. **File list** - the page ships a list of files. Show them all to download.
+5. **Satisfy the steps** - fake the "paste link" + "follow" flags the page checks.
+6. **Report** - if nothing works, log what it found to the console.
+
+---
+
+## Why this works
+
+The content is **already in your browser** - a redirect URL in the script, a static
+file at a guessable path, or a local flag. The "paste your post / follow me" step
+guards nothing. It's a growth trick, not a lock.
+
+### The shapes it has seen
+
+| Shape | What the gate really is | Example |
+|---|---|---|
+| Fixed redirect | A URL in the JS; any link triggers it | whatshouldipost.net |
+| Variable redirect | Same, URL held in a variable | tivollem.com |
+| Open files | "Locked" files served at open paths | itsmarinasid.pages.dev |
+| Colle overlay | `#colle` + an API that waves any valid link through | pamelys.com |
+| File catalog | A client-side list of open files | damkit.pages.dev |
+| localStorage flags | React state behind two unverified flags | the Lovable playbook |
+| Server check, open files | Real post check, but files still served openly | lp.localrank.so |
+
+---
+
+## Add a new site
+
+- **Userscript:** add the host to `KNOWN_HOSTS`.
+- **Extension:** add the host to `KNOWN_HOSTS` **and** to `content_scripts.matches` in `manifest.json`.
+
+For a one-off you don't want to add, just use the menu command / toolbar button on it.
+
+---
+
+## Limits
+
+- A gate that checks your **specific** post server-side **and** hides the file with no
+  open path can't be bypassed from the browser. It falls back to the console report.
+- The follow-step handling only flips **unverified** local flags. It follows no one and
+  beats no real server check.
+
+---
+
+## Files
+
+- `skip-x-gates.user.js` - the userscript (auto-unlock on known hosts + menu command).
+- `extension/manifest.json`, `extension/background.js`, `extension/unlock.js` - the extension.
+
+The userscript and `extension/unlock.js` hold the same logic, kept in sync by hand.
