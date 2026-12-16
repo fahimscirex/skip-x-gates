@@ -4,7 +4,9 @@
 // @version      2.6.0
 // @description  On a "paste the X post link to continue" gate, jump straight to the content it's hiding. Known gate sites unlock automatically; run it from the menu on any other.
 // @author       fahimscirex
-// @homepageURL  https://scirex.me
+// @homepageURL  https://github.com/fahimscirex/skip-x-gates
+// @updateURL    https://raw.githubusercontent.com/fahimscirex/skip-x-gates/main/skip-x-gates.user.js
+// @downloadURL  https://raw.githubusercontent.com/fahimscirex/skip-x-gates/main/skip-x-gates.user.js
 // @match        *://*/*
 // @run-at       document-idle
 // @grant        GM_registerMenuCommand
