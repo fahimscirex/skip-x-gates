@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Skip X Gates
 // @namespace    local.skip-x-gates
-// @version      2.6.0
+// @version      2.7.0
 // @description  On a "paste the X post link to continue" gate, jump straight to the content it's hiding. Known gate sites unlock automatically; run it from the menu on any other.
 // @author       fahimscirex
 // @homepageURL  https://github.com/fahimscirex/skip-x-gates
@@ -75,7 +75,7 @@
     return null;
   }
 
-  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
+  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|unlock the vault|follow to unlock|the link is ready|which post|get the resources|get the file/i;
 
   // Is this URL actually the hidden content (not a gate page, API stub, or 404)?
   // Cross-origin can't be CORS-checked, so an external redirect is taken at face value
@@ -185,7 +185,10 @@
         window.dispatchEvent(new Event(vis === 'hidden' ? 'blur' : 'focus'));
       }
       acted = true;
-      await sleep(600);
+      await sleep(1000);
+      // Some follow gates then require clicking an enabled "Enter" / "Open" button.
+      const enterBtn = [...document.querySelectorAll('button, [role="button"]')].find((b) => !b.disabled && /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
+      if (enterBtn) { enterBtn.click(); await sleep(400); }
     }
     return acted;
   }
@@ -241,13 +244,14 @@
   }
 
   // Known gate sites that should unlock without a click.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname === 'www.' + h);
   // Does this page actually show the gate (so we don't auto-fire on the content page afterwards)?
   function gateInput() {
     return document.querySelector('#colle[data-fid]') ||
       document.querySelector('input[type="url"]') ||
-      [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
+      [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || ''))) ||
+      [...document.querySelectorAll('a, button')].find((b) => /^follow\b/i.test((b.textContent || '').trim()));
   }
 
   // Manual trigger, available on every page.

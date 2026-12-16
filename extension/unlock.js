@@ -42,7 +42,7 @@
     return null;
   }
 
-  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|the link is ready|which post|get the resources|get the file/i;
+  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|unlock the vault|follow to unlock|the link is ready|which post|get the resources|get the file/i;
 
   async function isContent(url) {
     let o; try { o = new URL(url); } catch { return false; }
@@ -146,7 +146,10 @@
         window.dispatchEvent(new Event(vis === 'hidden' ? 'blur' : 'focus'));
       }
       acted = true;
-      await sleep(600);
+      await sleep(1000);
+      // Some follow gates then require clicking an enabled "Enter" / "Open" button.
+      const enterBtn = [...document.querySelectorAll('button, [role="button"]')].find((b) => !b.disabled && /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
+      if (enterBtn) { enterBtn.click(); await sleep(400); }
     }
     return acted;
   }
@@ -177,10 +180,11 @@
   }
 
   // Auto mode only proceeds on a known gate host (or a "colle" page) that is actually showing a gate.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname === 'www.' + h);
   const gateInput = () => document.querySelector('#colle[data-fid]') || document.querySelector('input[type="url"]') ||
-    [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
+    [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || ''))) ||
+    [...document.querySelectorAll('a, button')].find((b) => /^follow\b/i.test((b.textContent || '').trim()));
   if (AUTO) {
     const ready = () => (isKnownHost() || document.querySelector('#colle[data-fid]')) && gateInput();
     if (!ready()) { await sleep(1000); if (!ready()) return; } // retry once for late-hydrating SPAs
