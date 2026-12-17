@@ -37,6 +37,7 @@ Firefox extension: `about:debugging` → **Load Temporary Add-on** → pick `ext
 - lp.localrank.so
 - cratox-workkit.pages.dev
 - freeaivault.pages.dev
+- *.cf.metaaiusercontent.com (Muse share links, e.g. muse.ai/s/…)
 - …plus any page using the "colle" overlay engine.
 
 Everywhere else it waits for your click.
@@ -75,6 +76,7 @@ guards nothing. It's a growth trick, not a lock.
 | Server check, open files | Real post check, but files still served openly | lp.localrank.so |
 | Client-side regex check | Any post link from the creator's handle passes | cratox-workkit.pages.dev |
 | Follow-to-unlock flag | Follow click sets a local flag; Enter button writes localStorage | freeaivault.pages.dev |
+| Two-step client flags + `UNLOCK_URL` | Exact post id + Join TG set local flags; target URL is a JS constant | muse.ai/s/… (Muse embed) |
 
 ---
 

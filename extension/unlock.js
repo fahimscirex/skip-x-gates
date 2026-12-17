@@ -11,6 +11,19 @@
   // AUTO = injected as a content script on a known host (no click). Manual click sets __UNLOCK_MANUAL.
   const AUTO = !window.__UNLOCK_MANUAL;
   const abs = (u) => { try { return new URL(u, location.href).href; } catch { return null; } };
+  const FRAMED = window.top !== window;
+  // Sandboxed embeds (e.g. Muse share pages) cannot navigate top themselves; ask the top frame to relay.
+  function openContent(url) {
+    if (!FRAMED) { location.href = url; return; }
+    try { window.top.postMessage({ __skipXGates: true, url }, '*'); } catch {}
+  }
+  if (!FRAMED && /(^|\.)muse\.ai$/.test(location.hostname)) {
+    window.addEventListener('message', (ev) => {
+      const d = ev.data;
+      if (!d || d.__skipXGates !== true || typeof d.url !== 'string' || !/^https?:\/\//.test(d.url)) return;
+      location.href = d.url;
+    });
+  }
 
   // Collect same-origin script text, following relative ES-module imports (data modules like
   // drops.js hold the content paths).
@@ -39,6 +52,8 @@
     const vm = text.match(/location\s*\.\s*(?:assign|replace)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/) ||
                text.match(/location\s*\.\s*href\s*=\s*([A-Za-z_$][\w$]*)\b/);
     if (vm) { const d = text.match(new RegExp('\\b' + vm[1] + '\\s*=\\s*["\'`]([^"\'`]+)["\'`]')); if (d) return abs(d[1]); }
+    const named = text.match(/\b(?:UNLOCK_URL|unlockUrl|REDIRECT_URL|redirectUrl|DESTINATION_URL|destinationUrl|TARGET_URL|targetUrl|LINK_URL|linkUrl|CONTENT_URL|contentUrl)\b\s*=\s*["'`](https?:\/\/[^"'`]+)["'`]/i);
+    if (named) return abs(named[1]);
     return null;
   }
 
@@ -113,15 +128,18 @@
   // Satisfy the gate's own steps: submit a synthetic valid post link for the on-page handle, and
   // flip a "Follow me" step by clicking it with the X tab suppressed + simulating the return visit.
   // Nothing is actually followed - these are unverified client flags.
-  async function satisfyGate() {
+  async function satisfyGate(scriptText) {
     let acted = false;
     const input = document.querySelector('input[type="url"]') || document.querySelector('form input') ||
       [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
     if (input) {
       const a = document.querySelector('a[href*="x.com/"], a[href*="twitter.com/"]');
+      const hint = (input.placeholder || '') + '|' + (input.getAttribute('aria-label') || '');
       const handle = (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
+                     (hint.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
                      (document.body.innerText.match(/@([A-Za-z0-9_]{1,15})/) || [])[1] || 'i';
-      const link = 'https://x.com/' + handle + '/status/1950000000000000000';
+      const postId = ((scriptText || '').match(/\bPOST_ID\b\s*[:=]\s*["'`]?(\d{8,})/i) || [])[1];
+      const link = 'https://x.com/' + handle + '/status/' + (postId || '1950000000000000000');
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, link);
       input.dispatchEvent(new Event('input', { bubbles: true }));
       input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -135,11 +153,14 @@
       acted = true;
       await sleep(400);
     }
-    const followBtn = [...document.querySelectorAll('button, a')].find((b) => /^follow\b/i.test((b.textContent || '').trim()));
+    const followBtn = [...document.querySelectorAll('button, a')].find((b) => /^(follow\b|already joined|mark .*done)/i.test((b.textContent || '').trim())) ||
+      [...document.querySelectorAll('button, a')].find((b) => /^join\b/i.test((b.textContent || '').trim()));
     if (followBtn) {
       const orig = window.open;
+      const stopNav = (e) => { if (e.target && e.target.closest && e.target.closest('a')) e.preventDefault(); };
       window.open = () => ({ closed: false, focus() {}, close() {}, blur() {} });
-      try { followBtn.click(); } finally { window.open = orig; }
+      window.addEventListener('click', stopNav, true);
+      try { followBtn.click(); } finally { window.removeEventListener('click', stopNav, true); window.open = orig; }
       for (const vis of ['hidden', 'visible']) {
         try { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis }); } catch {}
         document.dispatchEvent(new Event('visibilitychange'));
@@ -148,8 +169,13 @@
       acted = true;
       await sleep(1000);
       // Some follow gates then require clicking an enabled "Enter" / "Open" button.
-      const enterBtn = [...document.querySelectorAll('button, [role="button"]')].find((b) => !b.disabled && /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
-      if (enterBtn) { enterBtn.click(); await sleep(400); }
+      const enterBtn = [...document.querySelectorAll('button, a, [role="button"]')].find((b) =>
+        (b.tagName !== 'BUTTON' || !b.disabled) && b.getAttribute('aria-disabled') !== 'true' &&
+        /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
+      if (enterBtn) {
+        if (enterBtn.tagName === 'A' && enterBtn.href) openContent(enterBtn.href);
+        else { enterBtn.click(); await sleep(400); }
+      }
     }
     return acted;
   }
@@ -180,11 +206,11 @@
   }
 
   // Auto mode only proceeds on a known gate host (or a "colle" page) that is actually showing a gate.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev'];
-  const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname === 'www.' + h);
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com'];
+  const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname.endsWith('.' + h));
   const gateInput = () => document.querySelector('#colle[data-fid]') || document.querySelector('input[type="url"]') ||
     [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || ''))) ||
-    [...document.querySelectorAll('a, button')].find((b) => /^follow\b/i.test((b.textContent || '').trim()));
+    [...document.querySelectorAll('a, button')].find((b) => /^(follow\b|join\b|already joined)/i.test((b.textContent || '').trim()));
   if (AUTO) {
     const ready = () => (isKnownHost() || document.querySelector('#colle[data-fid]')) && gateInput();
     if (!ready()) { await sleep(1000); if (!ready()) return; } // retry once for late-hydrating SPAs
@@ -192,13 +218,13 @@
 
   const text = await gatherScripts();
   const redirect = findRedirect(text);
-  if (redirect && redirect !== location.href && await isContent(redirect)) { location.href = redirect; return; }
+  if (redirect && redirect !== location.href && await isContent(redirect)) { openContent(redirect); return; }
   const open = await firstOpenPath(text);
-  if (open) { location.href = open; return; }
+  if (open) { openContent(open); return; }
   if (await colleEngineUnlock(text)) return;
   const files = await catalogFiles(text);
-  if (files.length === 1) { location.href = files[0]; return; }
+  if (files.length === 1) { openContent(files[0]); return; }
   if (files.length > 1) { showFileList(files); return; }
-  if (await satisfyGate()) { setTimeout(() => { if (GATE_TEXT.test(document.body.innerText) || /\blocked\b/i.test(document.body.innerText)) report(text); }, 2500); return; }
+  if (await satisfyGate(text)) { setTimeout(() => { if (GATE_TEXT.test(document.body.innerText) || /\blocked\b/i.test(document.body.innerText)) report(text); }, 2500); return; }
   report(text);
 })();
