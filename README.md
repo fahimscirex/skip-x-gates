@@ -13,7 +13,7 @@ Userscript + browser extension. No paywall or login is defeated; these gates are
 ### Userscript (fastest)
 
 1. Install **Tampermonkey** or **Violentmonkey**.
-2. Open `skip-x-gates.user.js` → click install.
+2. **[Install Skip X Gates](https://raw.githubusercontent.com/fahimscirex/skip-x-gates/main/skip-x-gates.user.js)** → click **Install** when your userscript manager opens.
 3. Done. Known sites unlock on load. Elsewhere: userscript menu → **Unlock this gate**.
 
 ### Extension
