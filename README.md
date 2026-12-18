@@ -38,6 +38,8 @@ Firefox extension: `about:debugging` → **Load Temporary Add-on** → pick `ext
 - cratox-workkit.pages.dev
 - freeaivault.pages.dev
 - *.cf.metaaiusercontent.com (Muse share links, e.g. muse.ai/s/…)
+- agentchad.io
+- leon-ugc-kit.pages.dev
 - …plus any page using the "colle" overlay engine.
 
 Everywhere else it waits for your click.
@@ -69,7 +71,7 @@ guards nothing. It's a growth trick, not a lock.
 |---|---|---|
 | Fixed redirect | A URL in the JS; any link triggers it | whatshouldipost.net |
 | Variable redirect | Same, URL held in a variable | tivollem.com |
-| Open files | "Locked" files served at open paths | itsmarinasid.pages.dev |
+| Server post lookup, open bundles | Exact post checked server-side, but each resource ZIP is served openly | itsmarinasid.pages.dev |
 | Colle overlay | `#colle` + an API that waves any valid link through | pamelys.com |
 | File catalog | A client-side list of open files | damkit.pages.dev |
 | localStorage flags | React state behind two unverified flags | the Lovable playbook |
@@ -77,6 +79,8 @@ guards nothing. It's a growth trick, not a lock.
 | Client-side regex check | Any post link from the creator's handle passes | cratox-workkit.pages.dev |
 | Follow-to-unlock flag | Follow click sets a local flag; Enter button writes localStorage | freeaivault.pages.dev |
 | Two-step client flags + `UNLOCK_URL` | Exact post id + Join TG set local flags; target URL is a JS constant | muse.ai/s/… (Muse embed) |
+| Honour-system regex gate | Any post link from the handle passes; Follow just starts a 600ms timer | agentchad.io |
+| localStorage steps + timer | Post regex, Follow timer (2.5s), then Open reveals the in-page kit | leon-ugc-kit.pages.dev |
 
 ---
 

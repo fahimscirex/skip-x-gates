@@ -93,15 +93,24 @@
 
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  // Client-side catalog of openly-served download files (e.g. damkit's DROPS): file:"name.ext" at site root.
+  // Client-side catalog of openly-served download files (e.g. damkit's DROPS): file:"name.ext" at site root,
+  // or bundled per resource under /resources/<slug>/ (relative paths next to each slug in the bundle).
   async function catalogFiles(text) {
     const set = new Set();
-    for (const m of text.matchAll(/["'`]([^"'`]+?\.(?:pdf|zip|md|mp4|mov|epub|glb|docx|pptx|xlsx|key))["'`]/gi)) {
-      const u = abs(m[1]);
-      try { if (u && new URL(u).origin === location.origin) set.add(u); } catch {}
-    }
+    const add = (u) => { const a = abs(u); try { if (a && new URL(a).origin === location.origin) set.add(a); } catch {} };
+    for (const m of text.matchAll(/["'`]([^"'`]+?\.(?:pdf|zip|md|mp4|mov|epub|glb|docx|pptx|xlsx|key))["'`]/gi)) add(m[1]);
+    const slugRe = /\bslug\s*[:=]\s*["'`]([a-z0-9][a-z0-9-]+)["'`]/gi;
+    const slugs = [...text.matchAll(slugRe)];
+    slugs.forEach((m, i) => {
+      const chunk = text.slice(m.index, slugs[i + 1] ? slugs[i + 1].index : text.length);
+      for (const f of chunk.matchAll(/["'`]((?!https?:|\/|media:|data:|#)[^"'`\s]+?\.(?:pdf|zip|md|mp4|mov|epub|glb|docx|pptx|xlsx|key))["'`]/gi)) {
+        add('/resources/' + m[1] + '/' + f[1]);
+      }
+    });
+    const isArchive = (u) => /\.(?:zip|pdf|epub|docx|pptx|xlsx|key)(?:[?#]|$)/i.test(u);
+    const list = [...set].sort((a, b) => (isArchive(b) ? 1 : 0) - (isArchive(a) ? 1 : 0));
     const out = [];
-    for (const u of [...set].slice(0, 30)) if (await isFile(u)) out.push(u);
+    for (const u of list.slice(0, 30)) if (await isFile(u)) out.push(u);
     return out;
   }
 
@@ -130,6 +139,7 @@
   // Nothing is actually followed - these are unverified client flags.
   async function satisfyGate(scriptText) {
     let acted = false;
+    let submitBtn = null;
     const input = document.querySelector('input[type="url"]') || document.querySelector('form input') ||
       [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || '')));
     if (input) {
@@ -146,9 +156,9 @@
       const form = input.closest('form');
       if (form) (form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
       else {
-        const btn = (input.parentElement && input.parentElement.querySelector('button')) ||
-          [...document.querySelectorAll('button, [role="button"]')].find((b) => /^(get|unlock|continue|submit|open|go)\b/i.test((b.textContent || '').trim()));
-        if (btn) btn.click();
+        const btn = [...document.querySelectorAll('button, [role="button"]')].find((b) => !b.disabled && /^(get|unlock|continue|next|submit|open|go|verify|check)\b/i.test((b.textContent || '').trim())) ||
+          (input.parentElement && input.parentElement.querySelector('button'));
+        if (btn) { submitBtn = btn; btn.click(); }
       }
       acted = true;
       await sleep(400);
@@ -167,14 +177,18 @@
         window.dispatchEvent(new Event(vis === 'hidden' ? 'blur' : 'focus'));
       }
       acted = true;
-      await sleep(1000);
-      // Some follow gates then require clicking an enabled "Enter" / "Open" button.
-      const enterBtn = [...document.querySelectorAll('button, a, [role="button"]')].find((b) =>
-        (b.tagName !== 'BUTTON' || !b.disabled) && b.getAttribute('aria-disabled') !== 'true' &&
-        /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
-      if (enterBtn) {
-        if (enterBtn.tagName === 'A' && enterBtn.href) openContent(enterBtn.href);
-        else { enterBtn.click(); await sleep(400); }
+      // Some follow gates then require clicking an enabled "Enter" / "Open" button (after a timer).
+      for (let i = 0; i < 8; i++) {
+        await sleep(500);
+        const caps = [...document.querySelectorAll('button, a, [role="button"]')].filter((b) =>
+          b !== submitBtn && (b.tagName !== 'BUTTON' || !b.disabled) && b.getAttribute('aria-disabled') !== 'true' &&
+          /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
+        const enterBtn = caps.find((b) => /^(enter|open)\b/i.test((b.textContent || '').trim())) || caps[0];
+        if (enterBtn) {
+          if (enterBtn.tagName === 'A' && enterBtn.href) openContent(enterBtn.href);
+          else { enterBtn.click(); await sleep(400); }
+          break;
+        }
       }
     }
     return acted;
@@ -206,7 +220,7 @@
   }
 
   // Auto mode only proceeds on a known gate host (or a "colle" page) that is actually showing a gate.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname.endsWith('.' + h));
   const gateInput = () => document.querySelector('#colle[data-fid]') || document.querySelector('input[type="url"]') ||
     [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || ''))) ||
