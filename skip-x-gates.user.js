@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Skip X Gates
 // @namespace    local.skip-x-gates
-// @version      2.11.0
+// @version      2.14.0
 // @description  On a "paste the X post link to continue" gate, jump straight to the content it's hiding. Known gate sites unlock automatically; run it from the menu on any other.
 // @author       fahimscirex
 // @homepageURL  https://github.com/fahimscirex/skip-x-gates
@@ -81,7 +81,8 @@
       text.match(/location\s*\.\s*(?:assign|replace)\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/) ||
       text.match(/location\s*\.\s*href\s*=\s*([A-Za-z_$][\w$]*)\b/);
     if (vm) {
-      const def = text.match(new RegExp('\\b' + vm[1] + '\\s*=\\s*["\'`]([^"\'`]+)["\'`]'));
+      const around = text.slice(Math.max(0, vm.index - 1200), vm.index + 1200);
+      const def = around.match(new RegExp('\\b' + vm[1] + '\\s*=\\s*["\'`]([^"\'`]+)["\'`]'));
       if (def) return abs(def[1]);
     }
     const named = text.match(/\b(?:UNLOCK_URL|unlockUrl|REDIRECT_URL|redirectUrl|DESTINATION_URL|destinationUrl|TARGET_URL|targetUrl|LINK_URL|linkUrl|CONTENT_URL|contentUrl)\b\s*=\s*["'`](https?:\/\/[^"'`]+)["'`]/i);
@@ -89,13 +90,14 @@
     return null;
   }
 
-  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|unlock the vault|follow to unlock|the link is ready|which post|get the resources|get the file/i;
+  const GATE_TEXT = /paste the link|paste a post link|post brought you here|unlock the file|unlock the vault|follow to unlock|the link is ready|which post|get the resources|get your resource|get the file|2-step access gate|complete both steps|finish the steps to unlock/i;
 
   // Is this URL actually the hidden content (not a gate page, API stub, or 404)?
   // Cross-origin can't be CORS-checked, so an external redirect is taken at face value
   // (that's the genuine destination for fixed-redirect gates like endless.app/radar).
   async function isContent(url) {
     let o; try { o = new URL(url); } catch { return false; }
+    if (!/^https?:$/.test(o.protocol)) return false;
     if (o.origin !== location.origin) return true;
     try {
       const r = await fetch(url);
@@ -144,10 +146,15 @@
         add('/resources/' + m[1] + '/' + f[1]);
       }
     });
+    // Ignore the page's own background/hero media - it's not a downloadable catalog file.
+    const media = new Set();
+    for (const el of document.querySelectorAll('video[src], audio[src], video source[src], audio source[src]')) {
+      const u = abs(el.getAttribute('src') || ''); if (u) media.add(u);
+    }
     const isArchive = (u) => /\.(?:zip|pdf|epub|docx|pptx|xlsx|key)(?:[?#]|$)/i.test(u);
     const list = [...set].sort((a, b) => (isArchive(b) ? 1 : 0) - (isArchive(a) ? 1 : 0));
     const out = [];
-    for (const u of list.slice(0, 30)) if (await isFile(u)) out.push(u);
+    for (const u of list.slice(0, 30)) if (!media.has(u) && await isFile(u)) out.push(u);
     return out;
   }
 
@@ -183,14 +190,21 @@
     if (input) {
       const a = document.querySelector('a[href*="x.com/"], a[href*="twitter.com/"]');
       const hint = (input.placeholder || '') + '|' + (input.getAttribute('aria-label') || '');
-      const handle = (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
-                     (hint.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
+      const handle = (hint.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
+                     (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
                      (document.body.innerText.match(/@([A-Za-z0-9_]{1,15})/) || [])[1] || 'i';
       const postId = ((scriptText || '').match(/\bPOST_ID\b\s*[:=]\s*["'`]?(\d{8,})/i) || [])[1];
-      const link = 'https://x.com/' + handle + '/status/' + (postId || '1950000000000000000');
-      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, link);
-      input.dispatchEvent(new Event('input', { bubbles: true }));
-      input.dispatchEvent(new Event('change', { bubbles: true }));
+      // A real link already in the field beats a synthetic one: some gates prefill it
+      // (?post= param) and check it server-side against mapped post ids (atlasscales.app /api/find).
+      const isRealPostLink = (v) => /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/[A-Za-z0-9_]+\/status\/\d{5,}(?:\/(?:photo|video)\/\d+)?\/?$/i.test(v || '') && !/\/status\/0+(?:\/(?:photo|video)\/\d+)?\/?$/i.test(v || '');
+      const urlPost = (new URLSearchParams(location.search).get('post') || '').trim();
+      const existing = isRealPostLink(urlPost) ? urlPost : (input.value || '').trim();
+      const link = isRealPostLink(existing) ? existing : 'https://x.com/' + handle + '/status/' + (postId || '1950000000000000000');
+      if (link !== existing) {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, link);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
       const form = input.closest('form');
       if (form) (form.requestSubmit ? form.requestSubmit() : form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
       else {
@@ -201,29 +215,63 @@
       acted = true;
       await sleep(400);
     }
-    const followBtn = [...document.querySelectorAll('button, a')].find((b) => /^(follow\b|already joined|mark .*done)/i.test((b.textContent || '').trim())) ||
-      [...document.querySelectorAll('button, a')].find((b) => /^join\b/i.test((b.textContent || '').trim()));
-    if (followBtn) {
+    const followLike = (b) => {
+      const t = (b.textContent || '').trim();
+      return /^(follow\b|join\b|already joined|mark .*done)/i.test(t) ||
+        [...b.querySelectorAll('span, div')].some((s) => /^follow$/i.test((s.textContent || '').trim()));
+    };
+    const clickNoNav = (el) => {
       const orig = window.open;
       const stopNav = (e) => { if (e.target && e.target.closest && e.target.closest('a')) e.preventDefault(); };
-      window.open = () => ({ closed: false, focus() {}, close() {}, blur() {} }); // don't actually open X
+      window.open = () => ({ closed: false, focus() {}, close() {}, blur() {} }); // don't actually open X/Telegram
       window.addEventListener('click', stopNav, true);
-      try { followBtn.click(); } finally { window.removeEventListener('click', stopNav, true); window.open = orig; }
+      try { el.click(); } finally { window.removeEventListener('click', stopNav, true); window.open = orig; }
+    };
+    // Confirmation checkboxes ("I followed @…", "I joined the channel") enable after the link click.
+    const confirmToggles = () => [...document.querySelectorAll('[role="checkbox"], input[type="checkbox"]')].filter((b) => {
+      if (b.disabled || b.getAttribute('aria-disabled') === 'true') return false;
+      if (b.checked || b.getAttribute('aria-checked') === 'true') return false;
+      const id = (b.id || '').replace(/["\\]/g, '\\$&');
+      const label = (id && document.querySelector('label[for="' + id + '"]')) || b.closest('label');
+      const text = ((label && label.textContent) || b.getAttribute('aria-label') || '').trim();
+      return /follow|join/i.test(text);
+    });
+    let socialActed = false;
+    const seen = new Set();
+    for (let n = 0; n < 4; n++) {
+      const link = [...document.querySelectorAll('button, a')].find((b) => {
+        if (!followLike(b)) return false;
+        const key = (b.getAttribute('href') || '') + '|' + (b.textContent || '').trim();
+        return !seen.has(key);
+      });
+      if (!link) break;
+      seen.add((link.getAttribute('href') || '') + '|' + (link.textContent || '').trim());
+      clickNoNav(link);
+      socialActed = true;
       for (const vis of ['hidden', 'visible']) { // simulate leaving to X and returning
         try { Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => vis }); } catch {}
         document.dispatchEvent(new Event('visibilitychange'));
         window.dispatchEvent(new Event(vis === 'hidden' ? 'blur' : 'focus'));
       }
-      acted = true;
-      // Some follow gates then require clicking an enabled "Enter" / "Open" button (after a timer).
+      await sleep(150);
+      for (const cb of confirmToggles()) { cb.click(); await sleep(100); }
+      await sleep(150);
+    }
+    acted = acted || socialActed;
+    if (socialActed) {
+      // Some follow gates then require clicking an enabled "Enter" / "Open" button (after a timer or once all steps are checked).
       for (let i = 0; i < 8; i++) {
         await sleep(500);
+        const toggles = confirmToggles();
+        if (toggles.length) { toggles[0].click(); continue; }
         const caps = [...document.querySelectorAll('button, a, [role="button"]')].filter((b) =>
           b !== submitBtn && (b.tagName !== 'BUTTON' || !b.disabled) && b.getAttribute('aria-disabled') !== 'true' &&
-          /^(enter|open|unlock|continue|get)\b/i.test((b.textContent || '').trim()));
-        const enterBtn = caps.find((b) => /^(enter|open)\b/i.test((b.textContent || '').trim())) || caps[0];
+          !(b.tagName === 'A' && /^https?:\/\/(?:(?:www|mobile)\.)?(?:x|twitter)\.com(?:\/|$)|^https?:\/\/(?:t\.me|telegram\.(?:me|org))(?:\/|$)/i.test(b.href || '')) &&
+          /^(enter|open|unlock|continue|get|download)\b/i.test((b.textContent || '').trim()));
+        const enterBtn = caps.find((b) => /^(enter|open|download)\b/i.test((b.textContent || '').trim())) || caps[0];
         if (enterBtn) {
-          if (enterBtn.tagName === 'A' && enterBtn.href) openContent(enterBtn.href);
+          if (enterBtn.tagName === 'A' && enterBtn.href && enterBtn.hasAttribute('download')) enterBtn.click();
+          else if (enterBtn.tagName === 'A' && enterBtn.href) openContent(enterBtn.href);
           else { enterBtn.click(); await sleep(400); }
           break;
         }
@@ -271,7 +319,9 @@
 
     if (await colleEngineUnlock(text)) return;
 
-    const files = await catalogFiles(text);
+    // atlasscales.app: the shared bundle ships other routes' open zips, which would hijack
+    // the ladder here; its gated resource only comes from the /api/find + follow-click flow.
+    const files = /(^|\.)atlasscales\.app$/.test(location.hostname) ? [] : await catalogFiles(text);
     if (files.length === 1) { openContent(files[0]); return; }
     if (files.length > 1) { showFileList(files); return; }
 
@@ -283,7 +333,7 @@
   }
 
   // Known gate sites that should unlock without a click.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev', 'manga-vault.surge.sh', 'web3righteousness.com', 'atlasscales.app'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname.endsWith('.' + h));
   // Does this page actually show the gate (so we don't auto-fire on the content page afterwards)?
   function gateInput() {
@@ -301,7 +351,16 @@
 
   // Automatic: on a known gate host (or any page running the "colle" engine), unlock on load.
   if (isKnownHost() || document.querySelector('#colle[data-fid]')) {
-    const run = () => { if (gateInput()) { unlock(true); return true; } return false; };
-    if (!run()) setTimeout(run, 1000); // retry once for late-hydrating SPAs
+    let tries = 0;
+    const run = async () => {
+      while (tries++ < 5) {
+        if (gateInput()) {
+          await unlock(true);
+          if (!gateInput()) return;
+        }
+        await sleep(tries === 1 ? 250 : 800); // wait for late-hydrating SPAs; retry if hydration swallowed the events
+      }
+    };
+    run();
   }
 })();

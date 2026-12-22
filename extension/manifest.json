@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Skip X Gates",
-  "version": "2.11.0",
+  "version": "2.14.0",
   "description": "Known 'paste your X post link' gate sites unlock automatically; click the toolbar button to unlock any other gate.",
   "author": "fahimscirex",
   "homepage_url": "https://scirex.me",
@@ -24,7 +24,12 @@
         "*://*.muse.ai/*",
         "*://agentchad.io/*",
         "*://www.agentchad.io/*",
-        "*://leon-ugc-kit.pages.dev/*"
+        "*://leon-ugc-kit.pages.dev/*",
+        "*://manga-vault.surge.sh/*",
+        "*://web3righteousness.com/*",
+        "*://www.web3righteousness.com/*",
+        "*://atlasscales.app/*",
+        "*://www.atlasscales.app/*"
       ],
       "js": ["unlock.js"],
       "run_at": "document_idle"
