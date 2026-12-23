@@ -43,6 +43,7 @@ Firefox extension: `about:debugging` → **Load Temporary Add-on** → pick `ext
 - manga-vault.surge.sh
 - web3righteousness.com
 - atlasscales.app
+- freedom-from-porn.vercel.app
 - …plus any page using the "colle" overlay engine.
 
 Everywhere else it waits for your click.
@@ -87,6 +88,7 @@ guards nothing. It's a growth trick, not a lock.
 | Two-step localStorage flags | Follow card sets a flag; any post link from the handle + Enter writes localStorage | manga-vault.surge.sh |
 | Three client-side steps | Post regex, Follow + Telegram link clicks and confirm toggles; one localStorage object per guide | web3righteousness.com |
 | Server post lookup + honor-system follow-click | Exact post checked at `/api/find`, but the Follow click itself POSTs `/api/unlock` with no follow verification; `?post=` prefill carries the real link | atlasscales.app |
+| Multi-step wizard flags | Paste-link regex, Register click timestamp, any 8-9 char UID and Follow click set local flags; final Next reveals the Open link | freedom-from-porn.vercel.app |
 
 ---
 

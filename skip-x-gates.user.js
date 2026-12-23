@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Skip X Gates
 // @namespace    local.skip-x-gates
-// @version      2.14.0
+// @version      2.15.0
 // @description  On a "paste the X post link to continue" gate, jump straight to the content it's hiding. Known gate sites unlock automatically; run it from the menu on any other.
 // @author       fahimscirex
 // @homepageURL  https://github.com/fahimscirex/skip-x-gates
@@ -236,6 +236,25 @@
       const text = ((label && label.textContent) || b.getAttribute('aria-label') || '').trim();
       return /follow|join/i.test(text);
     });
+    // freedom-from-porn.vercel.app wizard (ids reg/uid/submituid/next): Register click only
+    // sets a timestamp, and any 8-9 char UID passes - both steps are unverified client flags.
+    const wizReg = document.getElementById('reg');
+    const wizUid = document.getElementById('uid');
+    const wizNext = document.getElementById('next');
+    const isWizard = !!(wizReg && wizUid && document.getElementById('submituid') && wizNext);
+    if (isWizard) {
+      clickNoNav(wizReg);
+      await sleep(150);
+      wizNext.click();
+      await sleep(150);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(wizUid), 'value').set.call(wizUid, '12345678');
+      wizUid.dispatchEvent(new Event('input', { bubbles: true }));
+      document.getElementById('submituid').click();
+      acted = true;
+      await sleep(150);
+      wizNext.click();
+      await sleep(150);
+    }
     let socialActed = false;
     const seen = new Set();
     for (let n = 0; n < 4; n++) {
@@ -256,6 +275,14 @@
       await sleep(150);
       for (const cb of confirmToggles()) { cb.click(); await sleep(100); }
       await sleep(150);
+    }
+    if (isWizard && socialActed) {
+      wizNext.click();
+      await sleep(150);
+      const origOpen = window.open;
+      window.open = () => ({ closed: false, focus() {}, close() {}, blur() {} });
+      try { wizNext.click(); } finally { window.open = origOpen; }
+      await sleep(200);
     }
     acted = acted || socialActed;
     if (socialActed) {
@@ -333,7 +360,7 @@
   }
 
   // Known gate sites that should unlock without a click.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev', 'manga-vault.surge.sh', 'web3righteousness.com', 'atlasscales.app'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev', 'manga-vault.surge.sh', 'web3righteousness.com', 'atlasscales.app', 'freedom-from-porn.vercel.app'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname.endsWith('.' + h));
   // Does this page actually show the gate (so we don't auto-fire on the content page afterwards)?
   function gateInput() {
