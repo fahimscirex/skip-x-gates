@@ -155,12 +155,14 @@
                      (a && a.href.match(/(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})/) || [])[1] ||
                      (document.body.innerText.match(/@([A-Za-z0-9_]{1,15})/) || [])[1] || 'i';
       const postId = ((scriptText || '').match(/\bPOST_ID\b\s*[:=]\s*["'`]?(\d{8,})/i) || [])[1];
+      // Some gates accept any creator post at/after a FLOOR timestamp id (checked again server-side), so the floor id itself parses.
+      const floorId = ((scriptText || '').match(/\bFLOOR\b\s*[:=]\s*["'`]?(\d{8,})/i) || [])[1];
       // A real link already in the field beats a synthetic one: some gates prefill it
       // (?post= param) and check it server-side against mapped post ids (atlasscales.app /api/find).
       const isRealPostLink = (v) => /^(?:https?:\/\/)?(?:www\.|mobile\.)?(?:x|twitter)\.com\/[A-Za-z0-9_]+\/status\/\d{5,}(?:\/(?:photo|video)\/\d+)?\/?$/i.test(v || '') && !/\/status\/0+(?:\/(?:photo|video)\/\d+)?\/?$/i.test(v || '');
       const urlPost = (new URLSearchParams(location.search).get('post') || '').trim();
       const existing = isRealPostLink(urlPost) ? urlPost : (input.value || '').trim();
-      const link = isRealPostLink(existing) ? existing : 'https://x.com/' + handle + '/status/' + (postId || '1950000000000000000');
+      const link = isRealPostLink(existing) ? existing : 'https://x.com/' + handle + '/status/' + (postId || floorId || '1950000000000000000');
       if (link !== existing) {
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value').set.call(input, link);
         input.dispatchEvent(new Event('input', { bubbles: true }));
@@ -235,6 +237,10 @@
       }
       await sleep(150);
       for (const cb of confirmToggles()) { cb.click(); await sleep(100); }
+      // Manual escape hatch ("I followed, continue") shown after too-fast simulated returns:
+      // clicking it passes the step, then the page itself fetches its pass cookie and navigates - wait for that instead of racing its Open anchor.
+      const manual = [...document.querySelectorAll('button, a')].find((b) => !b.disabled && !b.hidden && b.getAttribute('aria-disabled') !== 'true' && /^(i (?:followed|already followed)|already followed|done following)\b/i.test((b.textContent || '').trim()));
+      if (manual) { manual.click(); socialActed = true; await sleep(3500); }
       await sleep(150);
     }
     if (isWizard && socialActed) {
@@ -294,7 +300,7 @@
   }
 
   // Auto mode only proceeds on a known gate host (or a "colle" page) that is actually showing a gate.
-  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev', 'manga-vault.surge.sh', 'web3righteousness.com', 'atlasscales.app', 'freedom-from-porn.vercel.app'];
+  const KNOWN_HOSTS = ['whatshouldipost.net', 'tivollem.com', 'pamelys.com', 'itsmarinasid.pages.dev', 'damkit.pages.dev', 'linkedin-outbound-playbook.lovable.app', 'lp.localrank.so', 'cratox-workkit.pages.dev', 'freeaivault.pages.dev', 'cf.metaaiusercontent.com', 'agentchad.io', 'leon-ugc-kit.pages.dev', 'manga-vault.surge.sh', 'web3righteousness.com', 'atlasscales.app', 'freedom-from-porn.vercel.app', 'fck-bloomberg.pages.dev'];
   const isKnownHost = () => KNOWN_HOSTS.some((h) => location.hostname === h || location.hostname.endsWith('.' + h));
   const gateInput = () => document.querySelector('#colle[data-fid]') || document.querySelector('input[type="url"]') ||
     [...document.querySelectorAll('input')].find((i) => /x\.com|twitter|\/status\/|post link/i.test((i.placeholder || '') + '|' + (i.getAttribute('aria-label') || '') + '|' + (i.name || ''))) ||
